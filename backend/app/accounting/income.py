@@ -1,6 +1,7 @@
 """Income in the currency it was paid in. Nothing is converted, nothing is summed across
 currencies, and a value that cannot be established is `None`, never 0."""
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, fields
 from decimal import Decimal
@@ -254,8 +255,8 @@ class Subtotal:
     dividend's quantity.
 
     `total` is the sum only when it is complete: nothing in this bucket is unknown
-    (`unknown_count`), and no unknown of the metric lacks a currency that might have put it here
-    (`unscoped_unknown_count`). Otherwise it is `None`, and `known_sum` sums what is known."""
+    (`unknown_count`), and no unknown of the metric without a currency of its own is expected
+    here (`unscoped_unknown_count`). Otherwise it is `None`, and `known_sum` sums what is known."""
 
     category: Category
     metric: str
@@ -309,7 +310,8 @@ class _Bucket:
 
 class _Metric:
     def __init__(self) -> None:
-        self.events = self.unscoped = 0
+        self.events = 0
+        self.unscoped: Counter[str | None] = Counter()
         self.buckets: dict[str, _Bucket] = {}
 
     def known(self, scope: str, value: Decimal, derived: bool = False) -> None:
@@ -322,10 +324,11 @@ class _Metric:
         """A missing value whose currency is known: a distribution's gross or net."""
         self._count(scope).unknown += 1
 
-    def unknown_unscoped(self) -> None:
-        """A missing value with no currency of its own, which could belong to any bucket."""
+    def unknown_unscoped(self, expected: str | None) -> None:
+        """A missing value with no currency of its own. It counts against the `expected` bucket,
+        or against every bucket when that is `None`."""
         self.events += 1
-        self.unscoped += 1
+        self.unscoped[expected] += 1
 
     def _count(self, scope: str) -> _Bucket:
         self.events += 1
@@ -344,9 +347,11 @@ def aggregate_income(results: Iterable[IncomeResult]) -> IncomeAggregate:
     def metric(category: Category, name: str) -> _Metric:
         return metrics.setdefault((category, name), _Metric())
 
-    def optional(category: Category, name: str, amount: Amount | None) -> None:
+    def optional(
+        category: Category, name: str, amount: Amount | None, expected: str | None = None
+    ) -> None:
         if amount is None:
-            metric(category, name).unknown_unscoped()
+            metric(category, name).unknown_unscoped(expected)
         else:
             metric(category, name).known(amount.currency, amount.value, amount.derived)
 
@@ -364,7 +369,9 @@ def aggregate_income(results: Iterable[IncomeResult]) -> IncomeAggregate:
                         metric(Category.CASH_DISTRIBUTION, name).known(
                             result.currency, amount.value, amount.derived
                         )
-                optional(Category.CASH_DISTRIBUTION, "withholding", result.withholding)
+                optional(
+                    Category.CASH_DISTRIBUTION, "withholding", result.withholding, result.currency
+                )
             case ReturnOfCapital():
                 metric(Category.RETURN_OF_CAPITAL, "amount").known(
                     result.amount.currency, result.amount.value
@@ -378,13 +385,14 @@ def aggregate_income(results: Iterable[IncomeResult]) -> IncomeAggregate:
             case NeutralAmount():
                 category = Category(result.event_type.lower())
                 metric(category, "amount").known(result.amount.currency, result.amount.value)
-                optional(category, "withholding", result.withholding)
+                optional(category, "withholding", result.withholding, result.amount.currency)
 
     subtotals: dict[tuple[Category, str, str], Subtotal] = {}
     coverage: dict[tuple[Category, str], MetricCoverage] = {}
     for (category, name), found in sorted(metrics.items()):
         for scope, bucket in sorted(found.buckets.items()):
-            complete = bucket.unknown == 0 and found.unscoped == 0
+            unscoped = found.unscoped[None] + found.unscoped[scope]
+            complete = bucket.unknown == 0 and unscoped == 0
             subtotals[category, name, scope] = Subtotal(
                 category=category,
                 metric=name,
@@ -392,7 +400,7 @@ def aggregate_income(results: Iterable[IncomeResult]) -> IncomeAggregate:
                 event_count=bucket.events,
                 known_count=bucket.known,
                 unknown_count=bucket.unknown,
-                unscoped_unknown_count=found.unscoped,
+                unscoped_unknown_count=unscoped,
                 derived_count=bucket.derived,
                 known_sum=bucket.total,
                 total=bucket.total if complete else None,
@@ -403,7 +411,7 @@ def aggregate_income(results: Iterable[IncomeResult]) -> IncomeAggregate:
             event_count=found.events,
             known_count=sum(bucket.known for bucket in found.buckets.values()),
             unknown_count=sum(bucket.unknown for bucket in found.buckets.values()),
-            unscoped_unknown_count=found.unscoped,
+            unscoped_unknown_count=found.unscoped.total(),
             scopes=tuple(sorted(found.buckets)),
         )
     return IncomeAggregate(subtotals, coverage, len(seen), inconsistent)

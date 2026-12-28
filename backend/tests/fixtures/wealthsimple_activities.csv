@@ -1,0 +1,12 @@
+effective_date,effective_time,settlement_date,account_id,account_name,account_type,activity_type,activity_sub_type,description,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2025-01-06,00:00:00,,WS-TFSA-1,TFSA,TFSA,MoneyMovement,EFT,,,,,CAD,5000.00,,,5000.00
+2025-01-08,10:00:00,2025-01-10,WS-TFSA-1,TFSA,TFSA,Trade,BUY,,LONG,BRCH,Birch Bank,CAD,40,61.25,0,-2450.00
+2025-01-08,10:00:00,2025-01-10,WS-TFSA-1,TFSA,TFSA,Trade,BUY,,LONG,SPRC,Spruce Energy Income Fund,CAD,100.5,12.3456,0,-1240.73
+2025-02-03,00:00:00,,WS-TFSA-1,TFSA,TFSA,Dividend,-,,,SPRC,Spruce Energy Income Fund,CAD,10.05,,,10.05
+2025-02-14,00:00:00,,WS-TFSA-1,TFSA,TFSA,SecurityTransfer,TransferIn,,,CDAR.B,Cedar Telecom Class B,CAD,25,,,1325.00
+2025-03-03,10:00:00,2025-03-05,WS-TFSA-1,TFSA,TFSA,Trade,SELL,,LONG,BRCH,Birch Bank,CAD,-15,64.10,0,961.50
+2025-03-10,10:00:00,2025-03-12,WS-TFSA-1,TFSA,TFSA,Trade,BUY,,LONG,BIRCH,Birch Bank,CAD,10,63.00,0,-630.00
+2025-03-14,00:00:00,,WS-TFSA-1,TFSA,TFSA,Dividend,-,,,BRCH,Birch Bank,CAD,-3.10,,,-3.10
+2025-03-20,00:00:00,,WS-TFSA-1,TFSA,TFSA,AdministrativePayment,FEE,,,,,CAD,-1.25,,,-1.25
+
+"As of 2025-03-31 21:14 GMT-04:00"

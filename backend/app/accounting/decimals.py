@@ -1,5 +1,8 @@
+import re
 from decimal import Decimal
 
+PLAIN_NUMBER = re.compile(r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+"""Digits only: no exponent, separator, NaN, or infinity."""
 FOUR_PLACES = Decimal("0.0001")
 
 

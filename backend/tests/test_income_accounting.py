@@ -633,6 +633,24 @@ def test_a_value_with_no_currency_blocks_every_bucket_of_its_metric() -> None:
     )
 
 
+@pytest.mark.parametrize("event_type", ["DIVIDEND", "INTEREST"])
+def test_a_missing_withholding_counts_against_the_payments_currency_only(event_type: str) -> None:
+    amount = "gross_amount" if event_type == "DIVIDEND" else "amount"
+
+    def paid(currency: str, **values: object) -> IncomeResult:
+        return result(event_type, **{"currency": currency, amount: D(10), **values})
+
+    usd = paid("USD", withholding_tax_amount=D(1), withholding_tax_currency="USD")
+    cad = paid("CAD", withholding_tax_amount=D(2), withholding_tax_currency="CAD")
+    aggregate = aggregate_income([usd, cad, paid("CAD")])
+
+    category = CASH if event_type == "DIVIDEND" else Category.INTEREST
+    assert sub(aggregate, category, "withholding", "USD").total == D(1)
+    missing = sub(aggregate, category, "withholding", "CAD")
+    assert (missing.total, missing.known_sum, missing.unscoped_unknown_count) == (None, D(2), 1)
+    assert not aggregate.coverage[category, "withholding"].complete
+
+
 def test_a_value_nobody_gave_is_incomplete_rather_than_missing() -> None:
     aggregate = aggregate_income([stock(), stock(), result("INTEREST")])
 

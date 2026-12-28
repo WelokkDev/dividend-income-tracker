@@ -1,4 +1,3 @@
-import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -9,7 +8,7 @@ from pydantic_core import PydanticCustomError
 from sqlalchemy import Row, Select, case, select
 from sqlalchemy.orm import Session
 
-from app.accounting.decimals import relative_change
+from app.accounting.decimals import PLAIN_NUMBER, relative_change
 from app.accounting.distributions import ttm_paid, ttm_yield
 from app.activity.writer import void
 from app.instruments.dividends import trailing_dividends
@@ -21,11 +20,9 @@ PlainDecimal = Annotated[
     Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)
 ]
 
-_DECIMAL_TEXT = re.compile(r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
-
 
 def _decimal_text(value: object) -> object:
-    if not isinstance(value, str) or not _DECIMAL_TEXT.fullmatch(value.strip()):
+    if not isinstance(value, str) or not PLAIN_NUMBER.fullmatch(value.strip()):
         raise PydanticCustomError(
             "decimal_text", 'Send a number as a string of digits, such as "12.50".'
         )
