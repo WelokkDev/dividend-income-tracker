@@ -479,3 +479,26 @@ def test_a_return_of_capital_after_the_quantity_is_lost_is_unknown() -> None:
     )
 
     assert position.realized == {"s1": None, "r1": None}
+
+
+def test_a_held_date_makes_the_quantity_unknown_from_that_date_and_says_so() -> None:
+    trades = [buy("b1", "2024-01-02", "10", "100"), sell("s1", "2024-01-10", "4", "50")]
+    held = ["2024-03-01", "2024-02-15"]
+
+    before = evaluate(trades, [], "2024-02-14", held_dates=held)
+    after = evaluate(trades, [], "2024-02-15", held_dates=held)
+
+    assert (before.quantity, before.unknown) == (D(6), None)
+    assert (after.quantity, after.cost_basis, after.avg_cost) == (None, None, None)
+    assert after.unknown == Unknown(Cause.HELD, "2024-02-15")
+    assert after.realized == {"s1": None}
+
+
+def test_the_earlier_of_an_unreadable_and_a_held_date_is_blamed() -> None:
+    trades = [buy("b1", "2024-01-02", "10", "100")]
+
+    held_first = evaluate(trades, [], EVAL, ["2024-03-01"], ["2024-02-01"])
+    unreadable_first = evaluate(trades, [], EVAL, ["2024-02-01"], ["2024-03-01"])
+
+    assert held_first.unknown == Unknown(Cause.HELD, "2024-02-01")
+    assert unreadable_first.unknown == Unknown(Cause.UNREADABLE, "2024-02-01")

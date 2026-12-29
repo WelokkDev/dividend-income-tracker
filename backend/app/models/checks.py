@@ -15,6 +15,10 @@ def magnitude(column: str) -> str:
     return f"{column} >= 0 AND {column} < 'Infinity'"
 
 
+def finite(column: str) -> str:
+    return f"{column} > '-Infinity' AND {column} < 'Infinity'"
+
+
 def positive(column: str) -> str:
     return f"{column} > 0 AND {column} < 'Infinity'"
 

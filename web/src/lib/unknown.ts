@@ -20,6 +20,8 @@ export function unknownReason({ cause, date, kind }: Unknown, currency: string):
       return `Reports disagree about a split on ${date}. Settle it on the symbol page.`;
     case "unreadable":
       return `${entry} cannot be read. Delete it and enter it again.`;
+    case "held":
+      return "An imported row that moves these shares is held or was refused. See the Import page.";
     case "amount":
       return `${entry} has no amount in ${currency}.`;
     case "rate":

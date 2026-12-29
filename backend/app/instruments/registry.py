@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.adapters.market.base import Listing, MarketProvider
 from app.clock import utc_today
 from app.db import upsert
+from app.errors import ProviderFailed
 from app.instruments.corporate_actions import record_splits
 from app.instruments.dividends import store_dividends
 from app.instruments.history import top_up_history
@@ -182,6 +184,16 @@ def _active_provider_symbol(
             Instrument.active,
         )
     )
+
+
+@contextmanager
+def provider_answers(provider: MarketProvider) -> Iterator[None]:
+    """A failure inside is logged and raised as `ProviderFailed`."""
+    try:
+        yield
+    except Exception as exc:
+        logger.warning("%s call failed: %s", provider.name, exc)
+        raise ProviderFailed(provider.name) from exc
 
 
 def attempt(

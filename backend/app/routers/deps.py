@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated
@@ -9,12 +8,15 @@ from sqlalchemy.orm import Session
 from app.adapters.market.base import MarketProvider
 from app.adapters.market.loader import get_provider
 from app.db import get_session
-from app.errors import NotFound, Refused
+from app.errors import NotFound, ProviderFailed, Refused
 from app.instruments.identity import split_symbol_id
-from app.instruments.registry import ListingTaken, ensure_instrument, find_listing
+from app.instruments.registry import (
+    ListingTaken,
+    ensure_instrument,
+    find_listing,
+    provider_answers,
+)
 from app.models import Instrument
-
-logger = logging.getLogger(__name__)
 
 SessionDep = Annotated[Session, Depends(get_session)]
 ProviderDep = Annotated[MarketProvider, Depends(get_provider)]
@@ -24,10 +26,10 @@ ProviderDep = Annotated[MarketProvider, Depends(get_provider)]
 def provider_errors(provider: MarketProvider) -> Iterator[None]:
     """Report a failed provider call as a 502, so an outage never reads as an unknown ticker."""
     try:
-        yield
-    except Exception as exc:
-        logger.warning("%s call failed: %s", provider.name, exc)
-        raise HTTPException(502, f"{provider.name} could not be reached. Try again.") from exc
+        with provider_answers(provider):
+            yield
+    except ProviderFailed as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 def register_instrument(

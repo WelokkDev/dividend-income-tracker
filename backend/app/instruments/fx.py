@@ -1,6 +1,6 @@
+from collections.abc import Collection
 from datetime import date, timedelta
 from decimal import Decimal
-from functools import partial
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -9,8 +9,9 @@ from app.accounting.dates import plain_date
 from app.accounting.decimals import positive
 from app.adapters.market.base import Capability, MarketProvider
 from app.db import upsert
+from app.errors import ProviderFailed
 from app.instruments.history import HISTORY_START
-from app.instruments.registry import attempt
+from app.instruments.registry import provider_answers
 from app.models import FxRate
 
 USD_CAD = "USD_CAD"
@@ -43,23 +44,43 @@ def store_fx(session: Session, provider: MarketProvider, today: str) -> int:
 def rate_on(
     session: Session, provider: MarketProvider, currency: str, day: str, today: str
 ) -> Decimal | None:
-    """How many CAD one unit of `currency` bought on `day`. CAD is 1. USD takes the close on
-    `day`, or the latest one in the week before.
+    """How many CAD one unit of `currency` bought on `day`, as `rates_on` finds it. Unknown when
+    the provider cannot answer."""
+    try:
+        return rates_on(session, provider, currency, [day], today)[day]
+    except ProviderFailed:
+        return None
 
-    Unless this provider's stored closes already run past `day`, they are brought up to date
-    first, so a day without a close is one without trading. Unknown when that update fails or
-    finds nothing, or when nothing is that recent: an older close would be recorded on the trade
+
+def rates_on(
+    session: Session, provider: MarketProvider, currency: str, days: Collection[str], today: str
+) -> dict[str, Decimal | None]:
+    """How many CAD one unit of `currency` bought on each of `days`. CAD is 1. USD takes the
+    close on the day, or the latest one in the week before.
+
+    Unless this provider's stored closes already run past the latest of `days`, they are brought
+    up to date first, once, so a day without a close is one without trading. Raises
+    `ProviderFailed` when that update fails. A day they do not run past is unknown when it finds
+    nothing, or when nothing is that recent: an older close would be recorded on the activity
     for good.
     """
     if currency == "CAD":
-        return Decimal(1)
+        return dict.fromkeys(days, Decimal(1))
+    if not days:
+        return {}
     latest = _latest(session, provider.key)
-    if latest is None or latest <= day:
-        update = partial(store_fx, session, provider, today)
-        if not attempt(session, provider, day, "USD/CAD rates", update):
-            return None
-    week_before = (date.fromisoformat(day) - timedelta(days=_LOOKBACK_DAYS)).isoformat()
-    return _close_between(session, week_before, day)
+    updated = False
+    if latest is None or latest <= max(days):
+        with provider_answers(provider), session.begin_nested():
+            updated = store_fx(session, provider, today) > 0
+    rates: dict[str, Decimal | None] = {}
+    for day in days:
+        if not updated and (latest is None or latest <= day):
+            rates[day] = None
+            continue
+        week_before = (date.fromisoformat(day) - timedelta(days=_LOOKBACK_DAYS)).isoformat()
+        rates[day] = _close_between(session, week_before, day)
+    return rates
 
 
 def latest_rate(session: Session) -> Decimal | None:

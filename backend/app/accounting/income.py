@@ -228,6 +228,17 @@ def income_result(
     return NeutralAmount(*base, amount=amount, withholding=withholding)
 
 
+def net_received(facts: IncomeFacts) -> Decimal | None:
+    """The net as stated, or else the gross less a withholding in the same currency. Unknown
+    when the withholding is, or when it exceeds the gross."""
+    if facts.net_amount is not None:
+        return facts.net_amount
+    gross, tax = facts.gross_amount, facts.withholding_tax_amount
+    if gross is None or tax is None or facts.withholding_tax_currency != facts.currency:
+        return None
+    return gross - tax if tax <= gross else None
+
+
 def _cash_distribution(
     base: tuple[str, IncomeType, str | None], currency: str, facts: IncomeFacts
 ) -> CashDistribution:
@@ -241,11 +252,11 @@ def _cash_distribution(
         (gross is None or usable.value <= gross.value)
         and (gross is None or net is None or gross.value - usable.value == net.value)
     )
-    if consistent and usable is not None:
-        if gross is not None and net is None:
-            net = Amount(gross.value - usable.value, currency, derived=True)
-        elif net is not None and gross is None:
-            gross = Amount(net.value + usable.value, currency, derived=True)
+    if net is None:
+        arrived = net_received(facts)
+        net = None if arrived is None else Amount(arrived, currency, derived=True)
+    elif gross is None and usable is not None:
+        gross = Amount(net.value + usable.value, currency, derived=True)
     return CashDistribution(*base, currency, gross, net, withholding, consistent)
 
 

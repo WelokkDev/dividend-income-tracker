@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.market.base import Capability, ProviderFxRate
 from app.adapters.market.demo import DemoProvider
-from app.instruments.fx import USD_CAD, latest_rate, rate_on, store_fx
+from app.instruments.fx import USD_CAD, latest_rate, rate_on, rates_on, store_fx
 from app.instruments.history import HISTORY_START
 from app.models import FxRate
 from app.worker.main import refresh_fx
@@ -152,3 +152,32 @@ def test_the_worker_stores_fx(session: Session, demo: DemoProvider) -> None:
 def test_a_cad_rate_is_one(session: Session, demo: DemoProvider) -> None:
     with patch.object(demo, "fx_rates", side_effect=AssertionError):
         assert rate_on(session, demo, "CAD", MONDAY, MONDAY) == Decimal(1)
+
+
+def test_many_days_bring_the_closes_up_to_date_once(session: Session, demo: DemoProvider) -> None:
+    days = ["2026-03-02", "2026-03-03", FRIDAY]
+
+    with patch.object(demo, "fx_rates", wraps=demo.fx_rates) as fx_rates:
+        rates = rates_on(session, demo, "USD", days, MONDAY)
+
+    assert fx_rates.call_count == 1
+    assert rates == {day: _stored(session)[day] for day in days}
+
+
+def test_a_provider_with_no_closes_is_asked_once_for_many_days(
+    session: Session, demo: DemoProvider
+) -> None:
+    add_usd_cad(session, "2026-03-02", "1.40")
+    add_usd_cad(session, "2026-03-03", "1.41")
+    days = ["2026-03-02", "2026-03-03", "2026-03-04", FRIDAY]
+
+    with patch.object(demo, "fx_rates", return_value=[]) as fx_rates:
+        rates = rates_on(session, demo, "USD", days, MONDAY)
+
+    assert fx_rates.call_count == 1
+    assert rates == {
+        "2026-03-02": Decimal("1.40"),
+        "2026-03-03": None,
+        "2026-03-04": None,
+        FRIDAY: None,
+    }

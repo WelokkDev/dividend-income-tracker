@@ -1,9 +1,9 @@
 from collections import defaultdict
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, select, tuple_
+from sqlalchemy import ColumnElement, func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.accounting.corporate_actions import Disposition
@@ -18,18 +18,27 @@ from app.accounting.positions import (
     realized_in_cad,
 )
 from app.instruments.identity import split_symbol_id
+from app.instruments.resolver import known_instrument
 from app.models import (
     Activity,
     CorporateAction,
     CorporateActionObservation,
     IncomeDetail,
+    SourceRow,
     TradeDetail,
     TransferDetail,
 )
 from app.models.activity import Lifecycle
+from app.models.imports import Outcome
 
 Pair = tuple[int, str]
 """`(account_id, symbol_id)`."""
+
+_UNDATED = "0001-01-01"
+_FIRST_ROW = (
+    select(func.min(SourceRow.id)).where(SourceRow.activity_id == Activity.id).scalar_subquery()
+)
+"""The imported row an activity is, if any. Rows are stored in the order their file lists them."""
 
 
 def pair_of(activity: Activity) -> Pair:
@@ -59,7 +68,8 @@ def positions(
     An amount counts toward the basis only in the instrument's currency; in another one it is
     unknown, never converted. Splits come from the recorded facts. A provider report that
     conflicts with a fact while shares are held makes the quantity unknown until it is settled;
-    so does an activity whose detail cannot be read.
+    so does an activity whose detail cannot be read, and so does an imported row that moves
+    shares and is held or refused, which makes a position of its own if nothing else does.
     """
     where: list[ColumnElement[bool]] = [
         Activity.lifecycle_status == Lifecycle.ACTIVE,
@@ -69,8 +79,9 @@ def positions(
         where.append(Activity.account_id.in_(account_ids))
     if pairs is not None:
         where.append(tuple_(Activity.account_id, Activity.symbol_id).in_(list(pairs)))
+    waiting = _waiting(session, account_ids, pairs)
     rows = session.execute(
-        select(Activity, TradeDetail, IncomeDetail, TransferDetail)
+        select(Activity, TradeDetail, IncomeDetail, TransferDetail, _FIRST_ROW)
         .outerjoin(TradeDetail, TradeDetail.activity_id == Activity.id)
         .outerjoin(IncomeDetail, IncomeDetail.activity_id == Activity.id)
         .outerjoin(TransferDetail, TransferDetail.activity_id == Activity.id)
@@ -79,26 +90,68 @@ def positions(
     events: dict[Pair, list[Event]] = defaultdict(list)
     missing: dict[Pair, list[str]] = defaultdict(list)
     rates: dict[str, Decimal | None] = {}
-    for activity, trade, income, transfer in rows:
+    listed: dict[str, int] = {}
+    for activity, trade, income, transfer, first_row in rows:
         pair = pair_of(activity)
         event = _event(activity, split_symbol_id(pair[1])[1], trade, income, transfer)
         if event is None:
             missing[pair].append(activity.effective_date)
             continue
         events[pair].append(event)
+        if first_row is not None:
+            listed[event.event_id] = first_row
         rated = trade or income
         rates[event.event_id] = None if rated is None else rated.fx_rate_to_cad
-    held = events.keys() | missing.keys()
+    held = events.keys() | missing.keys() | waiting.keys()
     symbols = {symbol_id for _, symbol_id in held}
     splits = _splits(session, symbols)
     found: dict[Pair, PairPosition] = {}
     for pair in held:
-        position = evaluate(events[pair], splits[pair[1]], today, missing[pair])
+        ordered = _in_file_order(events[pair], listed)
+        position = evaluate(ordered, splits[pair[1]], today, missing[pair], waiting.get(pair, ()))
         found[pair] = PairPosition(
             position,
             realized_in_cad(position, rates),
             _why_unknown(position, events[pair], rates),
         )
+    return found
+
+
+def _in_file_order(events: Collection[Event], listed: Mapping[str, int]) -> list[Event]:
+    """A day's imported events follow their file's order, in the places they hold among all of
+    that day's: one may have been typed before the file came, or recorded after the rest of it."""
+    days: dict[str, list[Event]] = defaultdict(list)
+    for event in events:
+        if event.event_id in listed:
+            days[event.date].append(event)
+    places: dict[str, int] = {}
+    for day in days.values():
+        in_order = sorted(day, key=lambda event: listed[event.event_id])
+        held = sorted(event.order for event in day)
+        places |= {event.event_id: place for event, place in zip(in_order, held, strict=True)}
+    return [replace(event, order=places.get(event.event_id, event.order)) for event in events]
+
+
+def _waiting(
+    session: Session, account_ids: Collection[int] | None, pairs: Collection[Pair] | None
+) -> dict[Pair, list[str]]:
+    """The dates imported rows that move shares are held or refused from, for each pair that has
+    one. A row with no readable date counts from the start. One stored before its instrument was
+    tracked counts as soon as its symbol means one."""
+    first = func.min(func.coalesce(SourceRow.effective_date, _UNDATED))
+    named = (SourceRow.source, SourceRow.symbol, SourceRow.currency)
+    query = (
+        select(SourceRow.account_id, SourceRow.symbol_id, *named, first)
+        .where(SourceRow.outcome != Outcome.COMMITTED, SourceRow.moves_shares.is_(True))
+        .group_by(SourceRow.account_id, SourceRow.symbol_id, *named)
+    )
+    if account_ids is not None:
+        query = query.where(SourceRow.account_id.in_(account_ids))
+    found: dict[Pair, list[str]] = defaultdict(list)
+    for account_id, symbol_id, source, symbol, currency, day in session.execute(query).all():
+        meant = symbol_id or known_instrument(session, source, symbol, currency)
+        if meant is not None and (pairs is None or (account_id, meant) in pairs):
+            found[account_id, meant].append(day)
     return found
 
 

@@ -43,6 +43,8 @@ class Cause(StrEnum):
     SPLIT = "split"
     """A split has no agreed ratio."""
     UNREADABLE = "unreadable"
+    HELD = "held"
+    """An imported row that moves shares is held or refused."""
     AMOUNT = "amount"
     """No amount in the instrument's currency."""
     RATE = "rate"
@@ -56,7 +58,7 @@ class Unknown:
     cause: Cause
     date: str
     kind: Kind | None = None
-    """The activity at fault. `None` for a split or an unreadable activity."""
+    """The activity at fault. `None` for a split, an unreadable activity, or a held row."""
 
 
 @dataclass(frozen=True)
@@ -128,14 +130,17 @@ def evaluate(
     splits: Iterable[Split],
     evaluation_date: str,
     unresolved_dates: Iterable[str] = (),
+    held_dates: Iterable[str] = (),
 ) -> Position:
     """The position after every event and split dated on or before `evaluation_date`.
 
     Events go in date order, then by `order`, then by event id. A split applies before an event
-    on its date, and one after the last event still applies. Moving out more than is held, or
-    an `unresolved_dates` entry on or before `evaluation_date`, makes the quantity unknown, and
-    with it every realized result: a missing event could be anywhere before it. A split with no
-    usable ratio does so from its date on, and only when shares are held.
+    on its date, and one after the last event still applies. Moving out more than is held makes
+    the quantity unknown, and with it every realized result: a missing event could be anywhere
+    before it. So does a date on or before `evaluation_date` in `unresolved_dates`, where an
+    activity cannot be read, or in `held_dates`, where an imported row that moves shares is not
+    recorded. A split with no usable ratio does so from its date on, and only when shares are
+    held.
     """
     plain_date(evaluation_date, "evaluation_date")
     walk = sorted(
@@ -155,9 +160,10 @@ def evaluate(
         state.event(event)
     for split in pending[applied:]:
         state.split(split)
-    unresolved = min((plain_date(day, "unresolved date") for day in unresolved_dates), default=None)
-    if unresolved is not None and unresolved <= evaluation_date:
-        state.lose_history(Unknown(Cause.UNREADABLE, unresolved))
+    for cause, days in ((Cause.UNREADABLE, unresolved_dates), (Cause.HELD, held_dates)):
+        first = min((plain_date(day, "unresolved date") for day in days), default=None)
+        if first is not None and first <= evaluation_date:
+            state.lose_history(Unknown(cause, first))
     return state.result()
 
 

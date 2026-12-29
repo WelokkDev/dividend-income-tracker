@@ -17,7 +17,7 @@ from app.accounting.income import CASH_TYPES, NEUTRAL_TYPES, IncomeType
 from app.accounting.positions import Side, TransferType
 from app.db import Base
 from app.instruments.identity import CURRENCIES
-from app.models.checks import magnitude, one_of, plain_date, positive, together
+from app.models.checks import finite, magnitude, one_of, plain_date, positive, together
 
 
 class Lifecycle(StrEnum):
@@ -26,7 +26,10 @@ class Lifecycle(StrEnum):
 
 
 class Source(StrEnum):
+    """Who created an activity."""
+
     MANUAL = "manual"
+    IMPORT = "import"
 
 
 class FxSource(StrEnum):
@@ -106,7 +109,7 @@ class TradeDetail(Base):
         CheckConstraint(magnitude("unit_price")),
         CheckConstraint(magnitude("commission")),
         CheckConstraint(magnitude("total_cost")),
-        CheckConstraint("net_proceeds > '-Infinity' AND net_proceeds < 'Infinity'"),
+        CheckConstraint(finite("net_proceeds")),
         CheckConstraint("event_type = 'BUY' OR total_cost IS NULL"),
         CheckConstraint("event_type = 'SELL' OR net_proceeds IS NULL"),
         CheckConstraint(positive("fx_rate_to_cad")),

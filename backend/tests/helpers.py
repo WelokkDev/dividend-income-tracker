@@ -13,7 +13,10 @@ from app.accounting.positions import Side, TransferType
 from app.activity.income import IncomeEntry, record_income
 from app.activity.trades import TradeEntry, record_trade
 from app.activity.transfers import TransferEntry, record_transfer
+from app.adapters.brokers.base import EventType, Row
+from app.adapters.market.base import MarketProvider
 from app.adapters.market.demo import DemoProvider
+from app.imports.commit import FileInfo, Summary, import_rows
 from app.instruments.fx import USD_CAD
 from app.instruments.identity import split_symbol_id
 from app.models import Account, FxRate, Instrument, Portfolio
@@ -23,6 +26,13 @@ TODAY = "2026-03-10"
 MAPL = "DEMO:MAPL@USD"
 BRCH = "DEMO:BRCH@CAD"
 TARGETS = {BRCH: "BRCH_CAD", MAPL: "MAPL_USD"}
+
+
+FEED = "feed"
+"""A made-up source with no adapter."""
+_KINDS: dict[str, EventType] = {
+    kind.value: kind for group in (Side, IncomeType, TransferType) for kind in group
+}
 
 
 class OtherProvider(DemoProvider):
@@ -131,3 +141,71 @@ def statements(session: Session) -> Iterator[list[str]]:
         yield seen
     finally:
         event.remove(bind, "before_cursor_execute", record)
+
+
+def feed_row(
+    kind: str | None,
+    day: str | None,
+    symbol: str | None = "BRCH",
+    quantity: str | None = None,
+    price: str | None = None,
+    amount: str | None = None,
+    fee: str | None = None,
+    currency: str | None = "CAD",
+    **more: Any,
+) -> Row:
+    """A row as a source reports it: shares and cash signed in (+) or out (-). `kind` is what
+    the adapter read it as, or `None` for a row it refused."""
+
+    def number(value: str | None) -> Decimal | None:
+        return None if value is None else Decimal(value)
+
+    refused = {} if kind else {"refusal": "This kind of row is not imported."}
+    return Row(
+        **{
+            "raw_type": kind or "OTHER",
+            "date": day,
+            "symbol": symbol,
+            "currency": currency,
+            "quantity": number(quantity),
+            "price": number(price),
+            "amount": number(amount),
+            "fee": number(fee),
+            "event_type": _KINDS[kind] if kind else None,
+            **refused,
+            **more,
+        }
+    )
+
+
+def buy_row(day: str, quantity: str, price: str, fee: str = "0", **more: Any) -> Row:
+    total = Decimal(quantity) * Decimal(price) + Decimal(fee)
+    return feed_row("BUY", day, quantity=quantity, price=price, amount=str(-total), fee=fee, **more)
+
+
+def sell_row(day: str, quantity: str, price: str, fee: str = "0", **more: Any) -> Row:
+    total = Decimal(quantity) * Decimal(price) - Decimal(fee)
+    return feed_row(
+        "SELL", day, quantity=f"-{quantity}", price=price, amount=str(total), fee=fee, **more
+    )
+
+
+def bring(
+    session: Session,
+    provider: MarketProvider,
+    account_id: int,
+    rows: list[Row],
+    source: str = FEED,
+    file: FileInfo | None = None,
+    today: str = TODAY,
+) -> Summary:
+    return import_rows(
+        session,
+        provider,
+        source=source,
+        account_id=account_id,
+        rows=rows,
+        file=file,
+        today=today,
+        now=datetime.now(UTC),
+    )

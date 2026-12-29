@@ -18,11 +18,13 @@ from app.models import (
     CorporateActionObservation,
     DividendHistory,
     FxRate,
+    ImportRun,
     IncomeDetail,
     Instrument,
     Portfolio,
     PriceHistory,
     ProviderSymbol,
+    SourceRow,
     SourceSymbol,
     TradeDetail,
     TransferDetail,
@@ -616,6 +618,132 @@ def test_the_database_refuses_a_bad_fx_rate(session: Session, values: dict[str, 
     session.add(FxRate(**{**rate, **values}))
     with pytest.raises(IntegrityError):
         session.flush()
+
+
+def _run(session: Session, **values: object) -> ImportRun:
+    account = session.scalar(select(Account.id)) or _activity(session).account_id
+    run = ImportRun(
+        **{
+            "source": "feed",
+            "kind": "sync",
+            "account_id": account,
+            "created_at": datetime.now(UTC),
+            **values,
+        }
+    )
+    session.add(run)
+    session.flush()
+    return run
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"kind": "upload"},
+        {"kind": "file"},
+        {"kind": "file", "file_name": "a.csv"},
+        {"kind": "file", "file_name": "a.csv", "file_hash": "abc"},
+        {"file_name": "a.csv", "file_hash": "ab" * 32},
+        {"first_date": "2026-03-09"},
+        {"first_date": "2026-03-09", "last_date": "2026-03-08"},
+        {"first_date": "2026-3-9", "last_date": "2026-03-10"},
+    ],
+)
+def test_the_database_refuses_a_bad_run(session: Session, values: dict[str, object]) -> None:
+    with pytest.raises(IntegrityError):
+        _run(session, **values)
+
+
+def test_a_file_run_names_its_file_and_a_sync_names_none(session: Session) -> None:
+    _run(session, first_date="2026-03-09", last_date="2026-03-09")
+    _run(session, kind="file", file_name="a.csv", file_hash="ab" * 32)
+
+
+def _source_row(session: Session, **values: object) -> SourceRow:
+    run = session.scalars(select(ImportRun)).first() or _run(session)
+    row = SourceRow(
+        **{
+            "run_id": run.id,
+            "account_id": run.account_id,
+            "source": "feed",
+            "identity": "fp:abc",
+            "ordinal": 0,
+            "fingerprint": "abc",
+            "raw_type": "BUY",
+            "event_type": "BUY",
+            "moves_shares": True,
+            "outcome": "held",
+            "reason": "symbol",
+            **values,
+        }
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
+def test_a_source_row_is_stored_once_for_its_account_source_identity_and_ordinal(
+    session: Session,
+) -> None:
+    _source_row(session)
+    _source_row(session, ordinal=1)
+    _source_row(session, source="another")
+    _source_row(session, identity="id:T1")
+
+    with pytest.raises(IntegrityError):
+        _source_row(session)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"outcome": "committed", "reason": None},
+        {"outcome": "skipped"},
+        {"reason": None},
+        {"reason": "because"},
+        {"event_type": None},
+        {"event_type": "FEE"},
+        {"outcome": "refused", "reason": None},
+        {"ordinal": -1},
+        {"effective_date": "2026-3-9"},
+        {"quantity": Decimal("NaN")},
+        {"amount": Decimal("-Infinity")},
+        {"symbol_id": "NOPE_CAD"},
+    ],
+)
+def test_the_database_refuses_a_bad_source_row(session: Session, values: dict[str, object]) -> None:
+    with pytest.raises(IntegrityError):
+        _source_row(session, **values)
+
+
+def test_a_committed_row_names_its_activity_and_says_no_reason(session: Session) -> None:
+    activity = _activity(session)
+    _source_row(session, outcome="committed", reason=None, activity_id=activity.id)
+
+    with pytest.raises(IntegrityError):
+        _source_row(session, ordinal=1, outcome="committed", activity_id=activity.id)
+
+
+def test_a_refused_row_needs_only_its_reason(session: Session) -> None:
+    row = _source_row(
+        session,
+        outcome="refused",
+        reason="This kind of row is not imported.",
+        event_type=None,
+        amount=Decimal("-25.10"),
+    )
+
+    session.expire_all()
+    assert session.get_one(SourceRow, row.id).amount == Decimal("-25.10")
+
+
+def test_an_activity_has_one_row_of_each_source(session: Session) -> None:
+    done = {"activity_id": _activity(session).id, "outcome": "committed", "reason": None}
+    _source_row(session, **done)
+    _source_row(session, source="another", **done)
+
+    with pytest.raises(IntegrityError):
+        _source_row(session, ordinal=1, **done)
 
 
 @pytest.mark.parametrize(("currency", "symbol_id"), [("GBP", "ABC_USD"), ("CAD", "ABC_USD")])

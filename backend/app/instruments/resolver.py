@@ -38,6 +38,15 @@ def resolve(
         return None
 
 
+def known_instrument(
+    session: Session, source: str, symbol: str | None, currency: str | None
+) -> str | None:
+    """What `resolve` finds without a provider, so a GET may ask."""
+    if symbol is None or currency is None:
+        return None
+    return resolve(session, None, source, symbol, currency)
+
+
 def save_mapping(session: Session, source: str, symbol: str, currency: str, symbol_id: str) -> None:
     """Only the user's own action calls this."""
     row = {"source": source, "symbol": symbol, "currency": currency, "symbol_id": symbol_id}
