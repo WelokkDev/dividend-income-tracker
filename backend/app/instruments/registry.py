@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 
@@ -46,8 +47,19 @@ class ListingTaken(Exception):
         self.symbol_id = symbol_id
 
 
+@dataclass(frozen=True)
+class Unlisted:
+    """A security no provider lists, such as a delisted stock."""
+
+    symbol: str
+    currency: str
+
+
 def ensure_instrument(
-    session: Session, provider: MarketProvider, listing: Listing, need_splits: bool = False
+    session: Session,
+    provider: MarketProvider,
+    listing: Listing | Unlisted,
+    need_splits: bool = False,
 ) -> str:
     """The only way an instrument is created. Returns its `symbol_id`.
 
@@ -55,8 +67,22 @@ def ensure_instrument(
     to call the provider: a POST, a worker job, or the seed. If any of them fails, the instrument
     is kept and the next refresh fills it in. With `need_splits`, a failed split fetch raises
     instead: a position computed before that refresh would miss its splits.
+
+    An `Unlisted` one is created inactive, so nothing is fetched for it, now or later.
     """
     symbol_id = make_symbol_id(listing.symbol, listing.currency)
+    if isinstance(listing, Unlisted):
+        session.execute(
+            insert(Instrument)
+            .values(
+                symbol_id=symbol_id,
+                symbol=listing.symbol,
+                currency=listing.currency,
+                active=False,
+            )
+            .on_conflict_do_nothing()
+        )
+        return symbol_id
     owner = session.scalar(
         select(ProviderSymbol.symbol_id).where(
             ProviderSymbol.provider == provider.key,

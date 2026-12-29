@@ -118,6 +118,7 @@ export function useSetActive(symbolId: string) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["market", "instruments"] }),
         queryClient.invalidateQueries({ queryKey: ["market", "history", symbolId] }),
+        queryClient.invalidateQueries({ queryKey: ["instruments"] }),
         queryClient.invalidateQueries({ queryKey: ["watchlists"] }),
       ]),
   });

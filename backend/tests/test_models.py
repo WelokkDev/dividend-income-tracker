@@ -23,6 +23,7 @@ from app.models import (
     Portfolio,
     PriceHistory,
     ProviderSymbol,
+    SourceSymbol,
     TradeDetail,
     TransferDetail,
     Watchlist,
@@ -355,7 +356,7 @@ def test_two_active_trades_never_share_an_order(session: Session) -> None:
         {"event_type": "FEE"},
         {"symbol_id": None},
         {"event_type": "DIVIDEND", "symbol_id": None},
-        {"source": "import"},
+        {"source": "sync"},
         {"same_day_order": -1},
         {"effective_date": "2026-3-9"},
     ],
@@ -613,5 +614,16 @@ def test_names_are_trimmed_and_short(session: Session, name: str) -> None:
 def test_the_database_refuses_a_bad_fx_rate(session: Session, values: dict[str, object]) -> None:
     rate = {"pair": "USD_CAD", "date": "2026-03-09", "close": Decimal("1.35"), "provider": "demo"}
     session.add(FxRate(**{**rate, **values}))
+    with pytest.raises(IntegrityError):
+        session.flush()
+
+
+@pytest.mark.parametrize(("currency", "symbol_id"), [("GBP", "ABC_USD"), ("CAD", "ABC_USD")])
+def test_a_symbol_mapping_stays_in_its_currency(
+    session: Session, currency: str, symbol_id: str
+) -> None:
+    _activity(session)
+    session.add(SourceSymbol(source="feed", symbol="ABC", currency=currency, symbol_id=symbol_id))
+
     with pytest.raises(IntegrityError):
         session.flush()

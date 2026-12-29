@@ -70,7 +70,8 @@ class CorporateActionsOut(BaseModel):
     conflicts: list[ConflictOut]
     """Reports that disagree with the fact on their date, or with each other. Newest first."""
     provider_reports_splits: bool
-    """When false, a split counts only once it is entered by hand."""
+    """When false, a split counts only once it is entered by hand. Nothing is fetched for an
+    inactive instrument."""
 
 
 def _instrument(session: Session, raw: str) -> str:
@@ -148,7 +149,8 @@ def get_corporate_actions(
             )
             for report in conflicts
         ],
-        provider_reports_splits=Capability.SPLITS not in provider.lacks,
+        provider_reports_splits=Capability.SPLITS not in provider.lacks
+        and session.get_one(Instrument, clean).active,
     )
 
 

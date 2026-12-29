@@ -153,8 +153,8 @@ export function CorporateActionsCard({ instrument }: { instrument: Instrument })
           )}
           {!data.provider_reports_splits && (
             <p className="text-sm text-muted-foreground">
-              Your data provider has no split data. Enter each split below, or quantities will be
-              wrong after one.
+              No split data is fetched for this security. Enter each split below, or quantities will
+              be wrong after one.
             </p>
           )}
           {data.splits.length === 0 ? (
