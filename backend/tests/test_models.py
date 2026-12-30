@@ -24,6 +24,7 @@ from app.models import (
     Portfolio,
     PriceHistory,
     ProviderSymbol,
+    SourceAccount,
     SourceRow,
     SourceSymbol,
     TradeDetail,
@@ -744,6 +745,26 @@ def test_an_activity_has_one_row_of_each_source(session: Session) -> None:
 
     with pytest.raises(IntegrityError):
         _source_row(session, ordinal=1, **done)
+
+
+def test_a_source_account_feeds_one_account_and_has_a_name(session: Session) -> None:
+    account = _activity(session).account_id
+    session.add(SourceAccount(source="feed", source_account="U1", account_id=account))
+    session.add(SourceAccount(source="another", source_account="U1", account_id=account))
+    session.flush()
+
+    with pytest.raises(IntegrityError):
+        session.execute(
+            insert(SourceAccount).values(source="feed", source_account="U1", account_id=account)
+        )
+
+
+def test_a_source_account_is_never_nameless(session: Session) -> None:
+    account = _activity(session).account_id
+    session.add(SourceAccount(source="feed", source_account="", account_id=account))
+
+    with pytest.raises(IntegrityError):
+        session.flush()
 
 
 @pytest.mark.parametrize(("currency", "symbol_id"), [("GBP", "ABC_USD"), ("CAD", "ABC_USD")])

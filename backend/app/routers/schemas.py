@@ -12,7 +12,7 @@ from app.accounting.decimals import PLAIN_NUMBER, relative_change
 from app.accounting.distributions import ttm_paid, ttm_yield
 from app.activity.writer import void
 from app.instruments.dividends import trailing_dividends
-from app.models import Instrument, Quote
+from app.models import Account, Instrument, Portfolio, Quote
 from app.routers.inputs import MAX_ID
 
 # Plain notation: `str(Decimal)` can give `1E-7`, which the frontend's decimal schema refuses.
@@ -53,6 +53,18 @@ def delete_activities(session: Session, body: DeleteIn, event_types: Iterable[st
     deleted = void(session, ids, event_types, datetime.now(UTC))
     session.commit()
     return DeletedOut(deleted=deleted)
+
+
+def account_names(session: Session) -> dict[int, tuple[str, str]]:
+    """Each account's name and its portfolio's."""
+    return {
+        account_id: (account_name, portfolio_name)
+        for account_id, account_name, portfolio_name in session.execute(
+            select(Account.id, Account.name, Portfolio.name).join(
+                Portfolio, Portfolio.id == Account.portfolio_id
+            )
+        )
+    }
 
 
 _InstrumentColumns = tuple[str, str, str, str | None, bool, Decimal | None, Decimal | None]

@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlalchemy import Row, select
+from sqlalchemy import Row
 
 from app.accounting.decimals import relative_change
 from app.accounting.holdings import Valuation, totals, value
@@ -13,10 +13,10 @@ from app.activity.positions import PairPosition, positions
 from app.clock import utc_today
 from app.instruments.fx import latest_rate
 from app.instruments.identity import Currency
-from app.models import Account, Instrument, Portfolio, Quote
+from app.models import Instrument, Quote
 from app.routers.deps import SessionDep
 from app.routers.inputs import parse_ids
-from app.routers.schemas import PlainDecimal, instrument_select
+from app.routers.schemas import PlainDecimal, account_names, instrument_select
 
 router = APIRouter(prefix="/holdings", tags=["holdings"])
 
@@ -130,14 +130,7 @@ def get_holdings(
             .where(Instrument.symbol_id.in_({symbol_id for _, symbol_id in held}))
         )
     }
-    names = {
-        account_id: (account_name, portfolio_name)
-        for account_id, account_name, portfolio_name in session.execute(
-            select(Account.id, Account.name, Portfolio.name).join(
-                Portfolio, Portfolio.id == Account.portfolio_id
-            )
-        )
-    }
+    names = account_names(session)
     usd_cad = latest_rate(session)
     holdings: list[HoldingOut] = []
     open_values: list[Valuation] = []

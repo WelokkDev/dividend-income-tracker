@@ -62,8 +62,8 @@ def track(session: Session, provider: MarketProvider, symbol_id: str) -> None:
 
 @contextmanager
 def refusals() -> Iterator[None]:
-    """Report what is missing as a 404, a conflict with what is recorded as a 409, and invalid
-    input as a 422."""
+    """Report what is missing as a 404, a conflict with what is recorded as a 409, invalid
+    input as a 422, and a provider that could not answer as a 502."""
     try:
         yield
     except NotFound as exc:
@@ -72,3 +72,5 @@ def refusals() -> Iterator[None]:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except ProviderFailed as exc:
+        raise HTTPException(502, str(exc)) from exc

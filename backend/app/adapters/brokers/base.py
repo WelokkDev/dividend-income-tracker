@@ -78,9 +78,9 @@ class FileAdapter(BrokerAdapter):
         cannot be read: the rest of the file's dates cannot be trusted either."""
 
 
-class MissingColumns(Exception):
+class MissingColumns(ValueError):
     def __init__(self, columns: Sequence[str]) -> None:
-        super().__init__(", ".join(columns))
+        super().__init__(f"This file is missing the columns: {', '.join(columns)}.")
         self.columns = list(columns)
 
 

@@ -1,4 +1,4 @@
-"""Import runs, the rows they bring, and symbol mappings.
+"""Import runs, the rows they bring, account links, and symbol mappings.
 
 Downgrading deletes every imported activity with its detail.
 """
@@ -46,6 +46,14 @@ def upgrade() -> None:
         sa.CheckConstraint("first_date <= last_date"),
     )
     op.create_index("ix_import_runs_account_id", "import_runs", ["account_id"])
+    op.create_table(
+        "source_accounts",
+        sa.Column("source", sa.String(), primary_key=True),
+        sa.Column("source_account", sa.String(), primary_key=True),
+        sa.Column("account_id", sa.Integer(), sa.ForeignKey("accounts.id"), nullable=False),
+        sa.CheckConstraint("source_account <> ''"),
+    )
+    op.create_index("ix_source_accounts_account_id", "source_accounts", ["account_id"])
     amounts = ("quantity", "price", "amount", "fee", "tax", "fx_rate")
     op.create_table(
         "source_rows",
@@ -104,6 +112,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("source_symbols")
     op.drop_table("source_rows")
+    op.drop_table("source_accounts")
     op.drop_table("import_runs")
     for table in ("trade_details", "income_details", "transfer_details"):
         op.execute(f"DELETE FROM {table} WHERE activity_id IN ({IMPORTED})")

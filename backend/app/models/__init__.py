@@ -1,6 +1,6 @@
 from app.models.activity import Activity, IncomeDetail, TradeDetail, TransferDetail
 from app.models.corporate_actions import CorporateAction, CorporateActionObservation
-from app.models.imports import ImportRun, SourceRow, SourceSymbol
+from app.models.imports import ImportRun, SourceAccount, SourceRow, SourceSymbol
 from app.models.instruments import Instrument, ProviderSymbol
 from app.models.market import DividendHistory, FxRate, InstrumentProfile, PriceHistory, Quote
 from app.models.portfolios import Account, Portfolio
@@ -21,6 +21,7 @@ __all__ = [
     "PriceHistory",
     "ProviderSymbol",
     "Quote",
+    "SourceAccount",
     "SourceRow",
     "SourceSymbol",
     "TradeDetail",

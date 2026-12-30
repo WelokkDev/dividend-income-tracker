@@ -8,7 +8,7 @@ from datetime import datetime
 from decimal import Decimal
 from itertools import groupby
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.activity.convergence import Candidate, converge
@@ -26,6 +26,9 @@ from app.models.imports import Hold, Outcome, RunKind
 
 Rates = Mapping[Payment, Decimal | None]
 """The CAD rate by currency and date."""
+
+_IMPORTS = 6
+"""The key of the advisory lock `lock_imports` takes."""
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,12 @@ class Summary:
     refused: int = 0
     first_date: str | None = None
     last_date: str | None = None
+
+
+def lock_imports(session: Session) -> None:
+    """Holds every other import and mapping back until commit. Without it, a symbol mapped during
+    an upload would miss the rows that upload is about to hold. Call it before anything else."""
+    session.execute(select(func.pg_advisory_xact_lock(_IMPORTS)))
 
 
 def import_rows(

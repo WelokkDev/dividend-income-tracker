@@ -69,6 +69,17 @@ class ImportRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class SourceAccount(Base):
+    """Which account a source's own account feeds. Several may feed one."""
+
+    __tablename__ = "source_accounts"
+    __table_args__ = (CheckConstraint("source_account <> ''"),)
+
+    source: Mapped[str] = mapped_column(primary_key=True)
+    source_account: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+
+
 class SourceRow(Base):
     """One row a source reported, kept with what became of it.
 

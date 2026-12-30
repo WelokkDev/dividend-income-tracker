@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.routers import (
     holdings,
+    imports,
     income,
     instruments,
     market,
@@ -18,6 +19,7 @@ from app.routers import (
 
 api = APIRouter(prefix="/api")
 api.include_router(holdings.router)
+api.include_router(imports.router)
 api.include_router(income.router)
 api.include_router(instruments.router)
 api.include_router(market.router)
